@@ -46,19 +46,26 @@ PROMPT_MARGIN = 4096
 
 
 DATASET = "livecodebench/code_generation_lite"
-# Each release tag vN holds only the problems added in that release.
-RELEASE_FILES = {f"v{n}": "test.jsonl" if n == 1 else f"test{n}.jsonl" for n in range(1, 7)}
+# Tag vN holds only the problems added in release N; release_vN holds every
+# problem up to and including release N, as in LiveCodeBench's own tags.
+_FILES = ["test.jsonl"] + [f"test{n}.jsonl" for n in range(2, 7)]
+RELEASE_FILES = {
+    **{f"v{n}": _FILES[n - 1:n] for n in range(1, 7)},
+    **{f"release_v{n}": _FILES[:n] for n in range(1, 7)},
+}
 
 
 def _problems(release: str) -> list[CodeGenerationProblem]:
-    path = hf_hub_download(
-        DATASET,
-        RELEASE_FILES[release],
-        repo_type="dataset",
-        revision=os.environ["LCB_DATASET_REVISION"],
-    )
-    with open(path) as f:
-        problems = [CodeGenerationProblem(**json.loads(line)) for line in f]
+    problems = []
+    for name in RELEASE_FILES[release]:
+        path = hf_hub_download(
+            DATASET,
+            name,
+            repo_type="dataset",
+            revision=os.environ["LCB_DATASET_REVISION"],
+        )
+        with open(path) as f:
+            problems += [CodeGenerationProblem(**json.loads(line)) for line in f]
     return sorted(problems, key=lambda p: p.question_id)
 
 
