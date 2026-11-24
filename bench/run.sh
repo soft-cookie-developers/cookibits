@@ -26,11 +26,13 @@ usage() { sed -n '3,12p' "$0" >&2; exit 2; }
 common=(
     --rm --memory=12g --memory-swap=12g
     -v "$ROOT:/data"
-    -e HOME=/data/home
     -e HF_HOME=/data/cache/hf
     -e XDG_CACHE_HOME=/data/cache
 )
-as_user=(--user "$(id -u):$(id -g)")
+# Containers that run as the invoking user get a writable home under the
+# bench root. Aider's container keeps root's home: rustup, cargo and the
+# other toolchains are configured there.
+as_user=(--user "$(id -u):$(id -g)" -e HOME=/data/home)
 with_gateway=(
     --network host
     -v "$COOKIBITS_BENCH_KEY_FILE:/run/bench.key:ro"
