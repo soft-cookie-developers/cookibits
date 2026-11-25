@@ -68,11 +68,15 @@ aider_run() {
     mkdir -p "$ROOT/runs/$run"
     # Thinking mode with the model card's sampling. Aider prompts carry the
     # exercise files and earlier test output, so half the context goes to them.
+    # The benchmark sends non-streaming requests and aider's default client
+    # timeout is 600 s, shorter than a long thinking answer under concurrency.
+    # Match the 3600 s used by cookibits_bench/client.py and the gateway.
     cat > "$settings" <<EOF
 - name: openai/$COOKIBITS_BENCH_MODEL
   edit_format: diff
   use_temperature: 1.0
   extra_params:
+    timeout: 3600
     max_tokens: $((COOKIBITS_BENCH_CONTEXT / 2))
     top_p: 0.95
     presence_penalty: 0.0
