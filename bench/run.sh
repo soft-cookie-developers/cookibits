@@ -98,10 +98,13 @@ EOF
         --threads "$threads" "$([ -n "$(ls -d "$ROOT"/aider/*--"$run" 2>/dev/null)" ] && echo --cont || echo --new)" "$@"
 }
 
+# Runs as root like aider_run: the harness reads its own git commit, and git
+# refuses the root-owned /aider checkout for any other user. It only reads
+# results and prints to stdout, so nothing needs handing back.
 aider_stats() {
     local run=$1 dir
     dir=$(ls -d "$ROOT"/aider/*--"$run" | head -1)
-    docker run "${common[@]}" "${as_user[@]}" --network none -v "$ROOT/aider:/benchmarks" \
+    docker run "${common[@]}" --network none -v "$ROOT/aider:/benchmarks:ro" \
         -e AIDER_BENCHMARK_DIR=/benchmarks "$BENCH_IMAGE" \
         ./benchmark/benchmark.py --stats "/benchmarks/$(basename "$dir")" \
         | tee "$ROOT/runs/$run/aider-stats.txt"
