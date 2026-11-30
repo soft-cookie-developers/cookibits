@@ -13,6 +13,11 @@ Problems are read from the single release file at a pinned dataset revision.
 The dataset's loading script downloads every release (4.5 GB) and filters
 afterwards, even when asked for one release.
 
+A problem's hidden tests are stored compressed and expand to tens or hundreds
+of megabytes each, so a full release does not fit in memory at once. Problems
+are indexed by file offset and built one at a time for generation, and in
+batches for grading.
+
     python -m cookibits_bench.livecodebench generate --run-dir DIR [--limit N]
     python -m cookibits_bench.livecodebench evaluate --run-dir DIR
 
@@ -26,8 +31,11 @@ import argparse
 import collections
 import json
 import os
+import itertools
 import statistics
 import sys
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
@@ -55,8 +63,18 @@ RELEASE_FILES = {
 }
 
 
-def _problems(release: str) -> list[CodeGenerationProblem]:
-    problems = []
+@dataclass(frozen=True)
+class _ProblemRef:
+    """Where a problem's record sits in the downloaded release files."""
+
+    question_id: str
+    path: str
+    offset: int
+
+
+def _index(release: str) -> list[_ProblemRef]:
+    """Every problem in the release, sorted by id, without keeping its tests."""
+    refs = []
     for name in RELEASE_FILES[release]:
         path = hf_hub_download(
             DATASET,
@@ -64,26 +82,46 @@ def _problems(release: str) -> list[CodeGenerationProblem]:
             repo_type="dataset",
             revision=os.environ["LCB_DATASET_REVISION"],
         )
-        with open(path) as f:
-            problems += [CodeGenerationProblem(**json.loads(line)) for line in f]
-    return sorted(problems, key=lambda p: p.question_id)
+        with open(path, "rb") as f:
+            while True:
+                offset = f.tell()
+                line = f.readline()
+                if not line:
+                    break
+                refs.append(_ProblemRef(json.loads(line)["question_id"], path, offset))
+    return sorted(refs, key=lambda r: r.question_id)
+
+
+def _problems(refs: Iterable[_ProblemRef]) -> Iterator[CodeGenerationProblem]:
+    """Build each problem only when it is reached."""
+    for ref in refs:
+        with open(ref.path, "rb") as f:
+            f.seek(ref.offset)
+            yield CodeGenerationProblem(**json.loads(f.readline()))
+
+
+def _batches(items: Iterable, size: int) -> Iterator[list]:
+    it = iter(items)
+    while batch := list(itertools.islice(it, size)):
+        yield batch
 
 
 def generate(args: argparse.Namespace) -> int:
     endpoint = Endpoint.from_env().with_concurrency(args.concurrency)
     profile = PROFILES[args.profile]
     max_tokens = completion_budget(endpoint, args.max_tokens, PROMPT_MARGIN)
-    problems = _problems(args.release)
+    refs = _index(args.release)
     if args.limit:
-        problems = problems[: args.limit]
-    requests = [ChatRequest(p.question_id, format_prompt_generation(p, STYLE)) for p in problems]
+        refs = refs[: args.limit]
+    requests = [ChatRequest(p.question_id, format_prompt_generation(p, STYLE))
+                for p in _problems(refs)]
 
     run_dir = Path(args.run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "config.json").write_text(json.dumps({
         "suite": "livecodebench",
         "release": args.release,
-        "problems": len(problems),
+        "problems": len(refs),
         "limit": args.limit,
         "model": endpoint.model,
         "profile": profile.__dict__,
@@ -98,42 +136,47 @@ def evaluate(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     config = json.loads((run_dir / "config.json").read_text())
     records = load_records(run_dir / "generations.jsonl")
-    problems = _problems(config["release"])
+    refs = _index(config["release"])
     if config["limit"]:
-        problems = problems[: config["limit"]]
-    missing = [p.question_id for p in problems if "content" not in records.get(p.question_id, {})]
+        refs = refs[: config["limit"]]
+    missing = [r.question_id for r in refs if "content" not in records.get(r.question_id, {})]
     if missing:
         print(f"{len(missing)} problems have no generation, e.g. {missing[:5]}; "
               "finish generate first.", file=sys.stderr)
         return 1
 
-    codes = [[extract_code(records[p.question_id]["content"], STYLE)] for p in problems]
-    metrics, results, metadata = codegen_metrics(
-        [p.get_evaluation_sample() for p in problems],
-        codes,
-        k_list=[1],
-        num_process_evaluate=args.workers,
-        timeout=args.timeout,
-    )
-    passed = [all(g) for g in extract_instance_results(results)]
-    (run_dir / "graded.json").write_text(json.dumps([
-        {"question_id": p.question_id, "difficulty": p.difficulty.value, "passed": ok,
-         "code": code[0], "metadata": meta}
-        for p, ok, code, meta in zip(problems, passed, codes, metadata)
-    ], indent=1))
+    # Problems are graded independently, so batches give the same grades as one
+    # call over the whole release while holding only one batch of tests.
+    graded = []
+    for batch in _batches(_problems(refs), args.batch_size):
+        codes = [[extract_code(records[p.question_id]["content"], STYLE)] for p in batch]
+        _, results, metadata = codegen_metrics(
+            [p.get_evaluation_sample() for p in batch],
+            codes,
+            k_list=[1],
+            num_process_evaluate=args.workers,
+            timeout=args.timeout,
+        )
+        graded += [
+            {"question_id": p.question_id, "difficulty": p.difficulty.value,
+             "passed": all(ok), "code": code[0], "metadata": meta}
+            for p, ok, code, meta in zip(batch, extract_instance_results(results), codes, metadata)
+        ]
+        print(f"graded {len(graded)}/{len(refs)}", flush=True)
+    (run_dir / "graded.json").write_text(json.dumps(graded, indent=1))
 
     by_difficulty: dict[str, list[bool]] = collections.defaultdict(list)
-    for p, ok in zip(problems, passed):
-        by_difficulty[p.difficulty.value].append(ok)
-    usage = [records[p.question_id] for p in problems]
+    for g in graded:
+        by_difficulty[g["difficulty"]].append(g["passed"])
+    usage = [records[r.question_id] for r in refs]
     summary = {
         "suite": "livecodebench",
         "release": config["release"],
-        "problems": len(problems),
+        "problems": len(refs),
         "limit": config["limit"],
         "profile": config["profile"]["name"],
         "max_tokens": config["max_tokens"],
-        "pass@1": 100 * metrics["pass@1"],
+        "pass@1": 100 * statistics.fmean(g["passed"] for g in graded),
         "pass@1_by_difficulty": {
             k: {"n": len(v), "pass@1": 100 * statistics.fmean(v)}
             for k, v in sorted(by_difficulty.items())
@@ -166,6 +209,8 @@ def main() -> int:
     ev.add_argument("--run-dir", required=True)
     ev.add_argument("--workers", type=int, default=12)
     ev.add_argument("--timeout", type=int, default=6, help="seconds per test (LiveCodeBench default)")
+    ev.add_argument("--batch-size", type=int, default=32,
+                    help="problems whose tests are held in memory at once")
     ev.set_defaults(func=evaluate)
 
     args = parser.parse_args()
