@@ -1,0 +1,32 @@
+{
+  "cpp": {
+    "exercises": 26,
+    "pass_1": 3,
+    "pass_2": 14
+  },
+  "go": {
+    "exercises": 39,
+    "pass_1": 14,
+    "pass_2": 21
+  },
+  "java": {
+    "exercises": 47,
+    "pass_1": 7,
+    "pass_2": 25
+  },
+  "javascript": {
+    "exercises": 49,
+    "pass_1": 13,
+    "pass_2": 42
+  },
+  "python": {
+    "exercises": 34,
+    "pass_1": 12,
+    "pass_2": 26
+  },
+  "rust": {
+    "exercises": 30,
+    "pass_1": 10,
+    "pass_2": 19
+  }
+}
