@@ -47,6 +47,7 @@ docker build --tag "$BENCH_IMAGE" \
     --build-arg PEBBLE_VERSION="$PEBBLE_VERSION" \
     --build-arg ANTHROPIC_VERSION="$ANTHROPIC_VERSION" \
     --build-arg EVALPLUS_VERSION="$EVALPLUS_VERSION" \
+    --build-arg JINJA2_VERSION="$JINJA2_VERSION" \
     --build-arg LCB_DATASET_REVISION="$LCB_DATASET_REVISION" \
     "$context"
 

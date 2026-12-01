@@ -11,6 +11,7 @@ ARG OPENAI_VERSION
 ARG PEBBLE_VERSION
 ARG ANTHROPIC_VERSION
 ARG EVALPLUS_VERSION
+ARG JINJA2_VERSION
 ARG LCB_DATASET_REVISION
 ENV LCB_DATASET_REVISION=${LCB_DATASET_REVISION}
 
@@ -30,7 +31,8 @@ RUN python3 -m venv "$BENCH_VENV" \
       "openai==${OPENAI_VERSION}" \
       "pebble==${PEBBLE_VERSION}" \
       "anthropic==${ANTHROPIC_VERSION}" \
-      "evalplus==${EVALPLUS_VERSION}"
+      "evalplus==${EVALPLUS_VERSION}" \
+      "jinja2==${JINJA2_VERSION}"
 
 COPY cookibits_bench /opt/cookibits_bench/cookibits_bench
 ENV PYTHONPATH=/opt/cookibits_bench

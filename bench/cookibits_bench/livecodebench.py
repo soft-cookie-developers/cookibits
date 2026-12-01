@@ -20,6 +20,14 @@ batches for grading.
 
     python -m cookibits_bench.livecodebench generate --run-dir DIR [--limit N]
     python -m cookibits_bench.livecodebench evaluate --run-dir DIR
+    python -m cookibits_bench.livecodebench extend --run-dir DIR
+
+extend resumes answers the context window cut off, after the server's window
+has grown. Each one continues from its own reasoning, so the result is what a
+run with the larger window would have produced; answers that finished are
+untouched, since a larger budget would not have changed them. Sampling a new
+answer instead would bias the score upwards, because a fresh draw tends to be
+shorter than the one that ran out of room.
 
 Generation needs the network. Evaluation runs the generated programs and
 needs none, so it can run in an isolated container.
@@ -45,12 +53,17 @@ from lcb_runner.lm_styles import LMStyle
 from lcb_runner.prompts.code_generation import format_prompt_generation
 from lcb_runner.utils.extraction_utils import extract_code
 
-from .client import ChatRequest, Endpoint, completion_budget, load_records, run_requests
+from .chat_template import ChatTemplate
+from .client import (ChatRequest, Continuation, Endpoint, completion_budget, load_records,
+                     run_continuations, run_requests)
 from .sampling import PROFILES
 
 STYLE = LMStyle.OpenAIChat
 # Longest LiveCodeBench prompt is well under this; the rest is the completion budget.
 PROMPT_MARGIN = 4096
+# Re-tokenizing a continuation prompt can differ from the generated tokens by a
+# few tokens; this keeps the continuation inside the window regardless.
+CONTINUATION_MARGIN = 512
 
 
 DATASET = "livecodebench/code_generation_lite"
@@ -132,6 +145,47 @@ def generate(args: argparse.Namespace) -> int:
     return 0 if all("error" not in records[r.id] for r in requests) else 1
 
 
+def _settled(record: dict) -> dict:
+    """The record to continue from: a failed continuation keeps its starting point."""
+    return record.get("prior", record)
+
+
+def extend(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    config = json.loads((run_dir / "config.json").read_text())
+    records = load_records(run_dir / "generations.jsonl")
+    endpoint = Endpoint.from_env().with_concurrency(args.concurrency)
+    profile = PROFILES[config["profile"]["name"]]
+    template = ChatTemplate.from_env()
+
+    refs = _index(config["release"])
+    if config["limit"]:
+        refs = refs[: config["limit"]]
+    cut_off = [
+        r for r in refs
+        if _settled(records[r.question_id]).get("finish_reason") == "length"
+        and "continued_from_tokens" not in _settled(records[r.question_id])
+    ]
+    if args.limit:
+        cut_off = cut_off[: args.limit]
+    continuations = []
+    for p in _problems(cut_off):
+        prior = _settled(records[p.question_id])
+        prompt = template.generation_prompt(format_prompt_generation(p, STYLE), profile.thinking)
+        used = prior["prompt_tokens"] + prior["completion_tokens"]
+        budget = endpoint.context - used - CONTINUATION_MARGIN
+        if budget <= 0:
+            print(f"{p.question_id}: no room to continue in a {endpoint.context}-token window",
+                  file=sys.stderr)
+            return 1
+        continuations.append(Continuation(p.question_id, prompt + prior["reasoning"], prior, budget))
+
+    config["extended_context"] = endpoint.context
+    (run_dir / "config.json").write_text(json.dumps(config, indent=2))
+    records = run_continuations(endpoint, profile, continuations, run_dir / "generations.jsonl")
+    return 0 if all("error" not in records[c.id] for c in continuations) else 1
+
+
 def evaluate(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     config = json.loads((run_dir / "config.json").read_text())
@@ -176,6 +230,8 @@ def evaluate(args: argparse.Namespace) -> int:
         "limit": config["limit"],
         "profile": config["profile"]["name"],
         "max_tokens": config["max_tokens"],
+        "extended_context": config.get("extended_context"),
+        "continued": sum("continued_from_tokens" in records[r.question_id] for r in refs),
         "pass@1": 100 * statistics.fmean(g["passed"] for g in graded),
         "pass@1_by_difficulty": {
             k: {"n": len(v), "pass@1": 100 * statistics.fmean(v)}
@@ -204,6 +260,13 @@ def main() -> int:
                      help="cap on completion tokens; the context window also caps it")
     gen.add_argument("--limit", type=int, default=0, help="first N problems only (pilot)")
     gen.set_defaults(func=generate)
+
+    ext = sub.add_parser("extend")
+    ext.add_argument("--run-dir", required=True)
+    ext.add_argument("--concurrency", type=int, default=0,
+                     help="concurrent requests; defaults to COOKIBITS_BENCH_CONCURRENCY")
+    ext.add_argument("--limit", type=int, default=0, help="first N cut-off answers only (pilot)")
+    ext.set_defaults(func=extend)
 
     ev = sub.add_parser("evaluate")
     ev.add_argument("--run-dir", required=True)

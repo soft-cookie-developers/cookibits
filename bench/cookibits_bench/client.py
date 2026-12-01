@@ -1,8 +1,12 @@
-"""Concurrent chat completions against the gateway with resumable JSONL output.
+"""Concurrent requests against the gateway with resumable JSONL output.
 
 Each finished request is appended to the output file as one JSON record, so an
 interrupted run continues where it stopped. A failed request is recorded with
 its error and retried only by a later invocation, never in a loop here.
+
+Two kinds of request: a chat completion for a new answer, and a continuation
+that resumes an answer the context window cut off, from its rendered prompt
+and reasoning so far.
 """
 
 from __future__ import annotations
@@ -12,8 +16,10 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 import openai
@@ -57,6 +63,20 @@ class Endpoint:
 class ChatRequest:
     id: str
     messages: list[dict]
+
+
+@dataclass(frozen=True)
+class Continuation:
+    """An answer cut off by the context window, to be resumed where it stopped.
+
+    prompt is the rendered conversation plus the reasoning in prior, so the
+    model continues exactly as if its budget had been larger.
+    """
+
+    id: str
+    prompt: str
+    prior: dict
+    max_tokens: int
 
 
 def load_records(path: Path) -> dict[str, dict]:
@@ -107,6 +127,99 @@ def _complete(
     return record
 
 
+def _continue(
+    client: openai.OpenAI,
+    endpoint: Endpoint,
+    profile: SamplingProfile,
+    request: Continuation,
+) -> dict:
+    prior = request.prior
+    start = time.perf_counter()
+    try:
+        response = client.completions.create(
+            model=endpoint.model,
+            prompt=request.prompt,
+            max_tokens=request.max_tokens,
+            n=1,
+            **profile.completion_fields(),
+        )
+    except openai.OpenAIError as e:
+        # prior is kept so a later invocation can retry from the same point.
+        return {"id": request.id, "error": f"{type(e).__name__}: {e}",
+                "seconds": time.perf_counter() - start, "prior": prior}
+    choice = response.choices[0]
+    reasoning, closed, content = choice.text.partition("</think>")
+    if not closed:
+        reasoning, content = choice.text, ""
+    return {
+        "id": request.id,
+        "profile": prior["profile"],
+        "max_tokens": prior["max_tokens"] + request.max_tokens,
+        "content": content.strip(),
+        "reasoning": prior["reasoning"] + reasoning,
+        "finish_reason": choice.finish_reason,
+        "prompt_tokens": prior["prompt_tokens"],
+        "completion_tokens": prior["completion_tokens"] + response.usage.completion_tokens,
+        "seconds": prior["seconds"] + time.perf_counter() - start,
+        "continued_from_tokens": prior["completion_tokens"],
+        # Rendered prompt plus prior reasoning as the server tokenized them; it
+        # should equal prompt_tokens + continued_from_tokens to within a few
+        # tokens of retokenization drift.
+        "continuation_prompt_tokens": response.usage.prompt_tokens,
+    }
+
+
+def _run(endpoint: Endpoint, tasks: list[tuple[str, Callable[[openai.OpenAI], dict]]],
+         out_path: Path) -> None:
+    """Run tasks concurrently, appending each record to out_path as it finishes."""
+    client = openai.OpenAI(
+        base_url=endpoint.base_url,
+        api_key=endpoint.api_key,
+        timeout=REQUEST_TIMEOUT_S,
+        max_retries=0,
+    )
+    lock = threading.Lock()
+    started = time.perf_counter()
+    tokens = 0
+    with out_path.open("a") as out, ThreadPoolExecutor(endpoint.concurrency) as pool:
+        futures = [pool.submit(task, client) for _, task in tasks]
+        for n, future in enumerate(as_completed(futures), 1):
+            record = future.result()
+            with lock:
+                out.write(json.dumps(record) + "\n")
+                out.flush()
+            new_tokens = record.get("completion_tokens", 0) - record.get("continued_from_tokens", 0)
+            tokens += max(new_tokens, 0)
+            elapsed = time.perf_counter() - started
+            status = record.get("finish_reason") or record.get("error", "")[:80]
+            print(f"[{n}/{len(tasks)}] {record['id']} {status} "
+                  f"{record.get('completion_tokens', 0)} tok {record['seconds']:.0f}s | "
+                  f"aggregate {tokens / elapsed:.0f} tok/s", flush=True)
+
+
+def _report_failures(ids: list[str], out_path: Path) -> dict[str, dict]:
+    records = load_records(out_path)
+    failed = [k for k in ids if "error" in records.get(k, {"error": 1})]
+    if failed:
+        print(f"{len(failed)} requests failed; rerun the same command to retry them: "
+              f"{failed[:5]}", file=sys.stderr)
+    return records
+
+
+def run_continuations(
+    endpoint: Endpoint,
+    profile: SamplingProfile,
+    continuations: list[Continuation],
+    out_path: Path,
+) -> dict[str, dict]:
+    """Resume every given answer; return all records."""
+    print(f"{len(continuations)} answers to continue at concurrency {endpoint.concurrency}",
+          flush=True)
+    _run(endpoint, [(c.id, partial(_continue, endpoint=endpoint, profile=profile, request=c))
+                    for c in continuations], out_path)
+    return _report_failures([c.id for c in continuations], out_path)
+
+
 def run_requests(
     endpoint: Endpoint,
     profile: SamplingProfile,
@@ -120,37 +233,9 @@ def run_requests(
     print(f"{len(requests)} requests, {len(requests) - len(pending)} already done, "
           f"{len(pending)} to run at concurrency {endpoint.concurrency}", flush=True)
 
-    client = openai.OpenAI(
-        base_url=endpoint.base_url,
-        api_key=endpoint.api_key,
-        timeout=REQUEST_TIMEOUT_S,
-        max_retries=0,
-    )
-    lock = threading.Lock()
-    started = time.perf_counter()
-    tokens = 0
-    with out_path.open("a") as out, ThreadPoolExecutor(endpoint.concurrency) as pool:
-        futures = [
-            pool.submit(_complete, client, endpoint, profile, max_tokens, r) for r in pending
-        ]
-        for n, future in enumerate(as_completed(futures), 1):
-            record = future.result()
-            with lock:
-                out.write(json.dumps(record) + "\n")
-                out.flush()
-            tokens += record.get("completion_tokens", 0)
-            elapsed = time.perf_counter() - started
-            status = record.get("finish_reason") or record.get("error", "")[:80]
-            print(f"[{n}/{len(pending)}] {record['id']} {status} "
-                  f"{record.get('completion_tokens', 0)} tok {record['seconds']:.0f}s | "
-                  f"aggregate {tokens / elapsed:.0f} tok/s", flush=True)
-
-    records = load_records(out_path)
-    failed = [k for k in (r.id for r in requests) if "error" in records.get(k, {"error": 1})]
-    if failed:
-        print(f"{len(failed)} requests failed; rerun the same command to retry them: "
-              f"{failed[:5]}", file=sys.stderr)
-    return records
+    _run(endpoint, [(r.id, partial(_complete, endpoint=endpoint, profile=profile,
+                                   max_tokens=max_tokens, request=r)) for r in pending], out_path)
+    return _report_failures([r.id for r in requests], out_path)
 
 
 def completion_budget(endpoint: Endpoint, requested: int, prompt_margin: int) -> int:

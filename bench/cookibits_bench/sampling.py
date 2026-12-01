@@ -20,18 +20,20 @@ class SamplingProfile:
     min_p: float
     presence_penalty: float
 
-    def request_fields(self) -> dict:
-        """Fields for an OpenAI-compatible chat request to vLLM."""
+    def completion_fields(self) -> dict:
+        """Sampling fields for a vLLM completions request on a rendered prompt."""
         return {
             "temperature": self.temperature,
             "top_p": self.top_p,
             "presence_penalty": self.presence_penalty,
-            "extra_body": {
-                "top_k": self.top_k,
-                "min_p": self.min_p,
-                "chat_template_kwargs": {"enable_thinking": self.thinking},
-            },
+            "extra_body": {"top_k": self.top_k, "min_p": self.min_p},
         }
+
+    def request_fields(self) -> dict:
+        """Fields for a vLLM chat request: the sampling plus the thinking switch."""
+        fields = self.completion_fields()
+        fields["extra_body"]["chat_template_kwargs"] = {"enable_thinking": self.thinking}
+        return fields
 
 
 THINKING = SamplingProfile("thinking", True, 1.0, 0.95, 20, 0.0, 0.0)

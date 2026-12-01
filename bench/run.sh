@@ -3,6 +3,7 @@
 #
 #   bench/run.sh livecodebench generate <run> [args]   network on, requests to the gateway
 #   bench/run.sh livecodebench evaluate <run> [args]   network off, runs generated code
+#   bench/run.sh livecodebench extend <run> [args]     continue answers cut off by the context
 #   bench/run.sh evalplus generate <run> --dataset humaneval|mbpp --profile instruct|thinking
 #   bench/run.sh evalplus evaluate <run>
 #   bench/run.sh aider <run> [threads [aider args]]     aider polyglot, diff format, 2 tries
@@ -18,7 +19,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/bench.env"
 ROOT=$COOKIBITS_BENCH_ROOT
 
-usage() { sed -n '3,12p' "$0" >&2; exit 2; }
+usage() { sed -n '3,13p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 
 # Generated programs run inside these containers, so both are memory capped,
@@ -42,6 +43,12 @@ with_gateway=(
     -e COOKIBITS_BENCH_CONCURRENCY="$COOKIBITS_BENCH_CONCURRENCY"
     -e COOKIBITS_BENCH_CONTEXT="$COOKIBITS_BENCH_CONTEXT"
 )
+if [ -n "${COOKIBITS_BENCH_CHAT_TEMPLATE:-}" ]; then
+    with_gateway+=(
+        -v "$COOKIBITS_BENCH_CHAT_TEMPLATE:/run/chat_template.jinja:ro"
+        -e COOKIBITS_BENCH_CHAT_TEMPLATE=/run/chat_template.jinja
+    )
+fi
 isolated=(--network none -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1)
 
 mkdir -p "$ROOT/home" "$ROOT/cache" "$ROOT/runs"
@@ -50,7 +57,7 @@ python_suite() {
     local module=$1 command=$2 run=$3; shift 3
     local net
     case $command in
-        generate) net=("${with_gateway[@]}") ;;
+        generate|extend) net=("${with_gateway[@]}") ;;
         evaluate) net=("${isolated[@]}") ;;
         *) usage ;;
     esac

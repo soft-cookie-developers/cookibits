@@ -64,3 +64,21 @@ bench/run.sh aider-stats polyglot
 
 Each generate step resumes when rerun: finished requests are kept and failed
 ones are retried. Summaries land in `$COOKIBITS_BENCH_ROOT/runs/<run>/summary.json`.
+
+## After the context window grows
+
+LiveCodeBench answers that ran out of budget can be continued rather than
+regenerated. Copy the run directory, raise `COOKIBITS_BENCH_CONTEXT` to the new
+window, point `COOKIBITS_BENCH_CHAT_TEMPLATE` at the served model's
+`chat_template.jinja`, then:
+
+```bash
+bench/run.sh livecodebench extend lcb-v6-128k
+bench/run.sh livecodebench evaluate lcb-v6-128k
+```
+
+Each cut-off answer resumes from its own reasoning through the completions
+endpoint, so the result is what a run with the larger window would have
+produced. Answers that finished are left alone; a larger budget would not have
+changed them. Regenerating the cut-off answers instead would inflate the
+score, since a fresh sample tends to be shorter than one that ran out of room.
