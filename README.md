@@ -5,6 +5,7 @@ A self-hosted language model stack: a vLLM model server, an authenticating gatew
 ## Layout
 
 - `gateway/`: the authenticating proxy. See [gateway/README.md](gateway/README.md).
+- `delegate/`: an MCP server that lets Claude Code hand reading and test-checked edits to the model. See [delegate/README.md](delegate/README.md).
 - `deploy/systemd/`: user units for the model server and the gateway.
 - `deploy/webui/`: Open WebUI as a gateway client, run with Docker Compose.
 - `deploy/tailscale-serve.sh`: publishes the gateway and Open WebUI on a tailnet over HTTPS.
