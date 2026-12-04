@@ -69,6 +69,8 @@ def summarize(gateway: Gateway, ledger: Ledger, question: str, text: str,
                 sampling)
             usage.add(completion)
             answer = completion.content.strip()
+        if any(c.finish_reason == "length" for c in completions):
+            answer += "\n\n(Some parts' answers hit the answer length limit and may be incomplete.)"
     except Exception as error:
         ledger.record("summarize", usage, "error", source=source, lines=len(lines),
                       parts=len(parts), error=str(error)[:300])

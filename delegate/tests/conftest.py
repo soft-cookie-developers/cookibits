@@ -20,7 +20,7 @@ class StubGateway:
     def count_tokens(self, messages):
         return sum(len(m["content"]) for m in messages) // 3
 
-    def chat(self, messages, sampling, max_tokens=None):
+    def chat(self, messages, sampling):
         self.prompts.append(messages)
         answer = self.answers.pop(0)
         content = answer(messages) if callable(answer) else answer

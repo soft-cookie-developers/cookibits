@@ -29,13 +29,14 @@ class Completion:
 
 
 class Gateway:
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, transport: httpx.BaseTransport | None = None):
         self.model = config.model
         self.context = config.context
         self._client = httpx.Client(
             base_url=config.url,
             headers={"Authorization": f"Bearer {config.key}"},
             timeout=httpx.Timeout(config.timeout, connect=10.0),
+            transport=transport,
         )
 
     def count_tokens(self, messages: list[dict]) -> int:
@@ -49,13 +50,12 @@ class Gateway:
             body["system"] = "\n\n".join(system)
         return self._post("/messages/count_tokens", body)["input_tokens"]
 
-    def chat(self, messages: list[dict], sampling: Sampling,
-             max_tokens: int | None = None) -> Completion:
-        """One chat completion. max_tokens defaults to the rest of the context."""
-        if max_tokens is None:
-            max_tokens = self.context - self.count_tokens(messages) - CONTEXT_MARGIN
-            if max_tokens <= 0:
-                raise GatewayError("prompt does not fit in the context window")
+    def chat(self, messages: list[dict], sampling: Sampling) -> Completion:
+        """One chat completion, capped at the mode's answer length or the rest of the context."""
+        room = self.context - self.count_tokens(messages) - CONTEXT_MARGIN
+        if room <= 0:
+            raise GatewayError("prompt does not fit in the context window")
+        max_tokens = min(sampling.max_answer_tokens, room)
         start = time.perf_counter()
         body = {"model": self.model, "messages": messages, "max_tokens": max_tokens,
                 **sampling.request_fields()}

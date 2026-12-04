@@ -44,6 +44,14 @@ patch.
   algorithmic or multi-step work. The template's `medium` is not offered; see
   the effort test in `bench/results`.
 
+## Answer length
+
+Each mode caps its answer: `instruct` 8,192 tokens, `low` 16,384, `xhigh`
+49,152, or less when the prompt leaves less room. One answer allowed to run to
+the end of a 128K window holds most of the server's KV cache and stalls every
+other request for many minutes. The caps sit above the 90th percentile of
+answer lengths measured in the effort test.
+
 ## Call log
 
 Every call appends one line to `$COOKIBITS_STATE/calls.jsonl`: the tool, the

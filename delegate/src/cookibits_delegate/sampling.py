@@ -6,6 +6,13 @@ with the chat template's reasoning_effort set to that level.
 
 The template's medium level is not offered: measured on LiveCodeBench it spent
 87% of xhigh's tokens and scored below low (bench/results, effort test).
+
+Each mode caps its answer length well below the context window. One answer
+that runs to the end of a 128K window holds most of the KV cache and stalls
+every other request on the server for many minutes. The caps sit above the
+90th percentile of the effort test's answers (xhigh 32.8k on LiveCodeBench
+easy and medium, low 7.8k), so they cut off only answers that are going
+nowhere.
 """
 from __future__ import annotations
 
@@ -19,6 +26,7 @@ class Sampling:
     temperature: float
     top_p: float
     presence_penalty: float
+    max_answer_tokens: int
     effort: str | None = None
     top_k: int = 20
     min_p: float = 0.0
@@ -40,8 +48,8 @@ class Sampling:
 MODES = {
     m.name: m
     for m in (
-        Sampling("instruct", False, 0.7, 0.8, 1.5),
-        Sampling("low", True, 1.0, 0.95, 0.0, "low"),
-        Sampling("xhigh", True, 1.0, 0.95, 0.0, "xhigh"),
+        Sampling("instruct", False, 0.7, 0.8, 1.5, 8192),
+        Sampling("low", True, 1.0, 0.95, 0.0, 16384, "low"),
+        Sampling("xhigh", True, 1.0, 0.95, 0.0, 49152, "xhigh"),
     )
 }
