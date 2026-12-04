@@ -1,0 +1,27 @@
+- dirname: 2026-12-02-23-09-03--polyglot-128k
+  test_cases: 225
+  model: openai/qwen3.8-27b
+  edit_format: diff
+  commit_hash: 253f036
+  pass_rate_1: 32.0
+  pass_rate_2: 73.8
+  pass_num_1: 72
+  pass_num_2: 166
+  percent_cases_well_formed: 96.9
+  error_outputs: 16
+  num_malformed_responses: 7
+  num_with_malformed_responses: 7
+  user_asks: 122
+  lazy_comments: 0
+  syntax_errors: 0
+  indentation_errors: 0
+  exhausted_context_windows: 9
+  prompt_tokens: 3093743
+  completion_tokens: 7867406
+  test_timeouts: 0
+  total_tests: 225
+  command: aider --model openai/qwen3.8-27b
+  date: 2026-12-02
+  versions: 0.86.2
+  seconds_per_case: 1020.1
+  total_cost: 0.0000
