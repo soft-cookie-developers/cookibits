@@ -4,7 +4,7 @@
 #   bench/run.sh livecodebench generate <run> [args]   network on, requests to the gateway
 #   bench/run.sh livecodebench evaluate <run> [args]   network off, runs generated code
 #   bench/run.sh livecodebench extend <run> [args]     continue answers cut off by the context
-#   bench/run.sh evalplus generate <run> --dataset humaneval|mbpp --profile instruct|thinking
+#   bench/run.sh evalplus generate <run> --dataset humaneval|mbpp --profile instruct|thinking|thinking-medium|thinking-low
 #   bench/run.sh evalplus evaluate <run>
 #   bench/run.sh aider <run> [threads [aider args]]     aider polyglot, diff format, 2 tries
 #   bench/run.sh aider-stats <run>

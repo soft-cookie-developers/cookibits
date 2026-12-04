@@ -36,8 +36,10 @@ class ChatTemplate:
     def from_env(cls) -> "ChatTemplate":
         return cls(Path(os.environ["COOKIBITS_BENCH_CHAT_TEMPLATE"]).read_text())
 
-    def generation_prompt(self, messages: list[dict], thinking: bool) -> str:
-        """The conversation followed by the opening of the assistant's turn."""
-        return self._template.render(
-            messages=messages, add_generation_prompt=True, enable_thinking=thinking
-        )
+    def generation_prompt(self, messages: list[dict], variables: dict) -> str:
+        """The conversation followed by the opening of the assistant's turn.
+
+        variables are the chat template variables the request set, such as
+        enable_thinking and reasoning_effort.
+        """
+        return self._template.render(messages=messages, add_generation_prompt=True, **variables)

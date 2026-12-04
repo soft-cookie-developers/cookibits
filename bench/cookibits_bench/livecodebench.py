@@ -81,6 +81,7 @@ class _ProblemRef:
     """Where a problem's record sits in the downloaded release files."""
 
     question_id: str
+    difficulty: str
     path: str
     offset: int
 
@@ -101,8 +102,19 @@ def _index(release: str) -> list[_ProblemRef]:
                 line = f.readline()
                 if not line:
                     break
-                refs.append(_ProblemRef(json.loads(line)["question_id"], path, offset))
+                record = json.loads(line)
+                refs.append(_ProblemRef(record["question_id"], record["difficulty"], path, offset))
     return sorted(refs, key=lambda r: r.question_id)
+
+
+def _selected(config: dict) -> list[_ProblemRef]:
+    """The problems a run covers: its release, difficulty filter and limit."""
+    refs = _index(config["release"])
+    if config.get("difficulties"):
+        refs = [r for r in refs if r.difficulty in config["difficulties"]]
+    if config["limit"]:
+        refs = refs[: config["limit"]]
+    return refs
 
 
 def _problems(refs: Iterable[_ProblemRef]) -> Iterator[CodeGenerationProblem]:
@@ -123,24 +135,24 @@ def generate(args: argparse.Namespace) -> int:
     endpoint = Endpoint.from_env().with_concurrency(args.concurrency)
     profile = PROFILES[args.profile]
     max_tokens = completion_budget(endpoint, args.max_tokens, PROMPT_MARGIN)
-    refs = _index(args.release)
-    if args.limit:
-        refs = refs[: args.limit]
-    requests = [ChatRequest(p.question_id, format_prompt_generation(p, STYLE))
-                for p in _problems(refs)]
-
-    run_dir = Path(args.run_dir)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "config.json").write_text(json.dumps({
+    config = {
         "suite": "livecodebench",
         "release": args.release,
-        "problems": len(refs),
+        "difficulties": args.difficulty,
         "limit": args.limit,
         "model": endpoint.model,
         "profile": profile.__dict__,
         "max_tokens": max_tokens,
         "concurrency": endpoint.concurrency,
-    }, indent=2))
+    }
+    refs = _selected(config)
+    config["problems"] = len(refs)
+    requests = [ChatRequest(p.question_id, format_prompt_generation(p, STYLE))
+                for p in _problems(refs)]
+
+    run_dir = Path(args.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "config.json").write_text(json.dumps(config, indent=2))
     records = run_requests(endpoint, profile, max_tokens, requests, run_dir / "generations.jsonl")
     return 0 if all("error" not in records[r.id] for r in requests) else 1
 
@@ -158,9 +170,7 @@ def extend(args: argparse.Namespace) -> int:
     profile = PROFILES[config["profile"]["name"]]
     template = ChatTemplate.from_env()
 
-    refs = _index(config["release"])
-    if config["limit"]:
-        refs = refs[: config["limit"]]
+    refs = _selected(config)
     cut_off = [
         r for r in refs
         if _settled(records[r.question_id]).get("finish_reason") == "length"
@@ -171,7 +181,8 @@ def extend(args: argparse.Namespace) -> int:
     continuations = []
     for p in _problems(cut_off):
         prior = _settled(records[p.question_id])
-        prompt = template.generation_prompt(format_prompt_generation(p, STYLE), profile.thinking)
+        prompt = template.generation_prompt(format_prompt_generation(p, STYLE),
+                                            profile.template_kwargs())
         used = prior["prompt_tokens"] + prior["completion_tokens"]
         budget = endpoint.context - used - CONTINUATION_MARGIN
         if budget <= 0:
@@ -190,9 +201,7 @@ def evaluate(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     config = json.loads((run_dir / "config.json").read_text())
     records = load_records(run_dir / "generations.jsonl")
-    refs = _index(config["release"])
-    if config["limit"]:
-        refs = refs[: config["limit"]]
+    refs = _selected(config)
     missing = [r.question_id for r in refs if "content" not in records.get(r.question_id, {})]
     if missing:
         print(f"{len(missing)} problems have no generation, e.g. {missing[:5]}; "
@@ -226,6 +235,7 @@ def evaluate(args: argparse.Namespace) -> int:
     summary = {
         "suite": "livecodebench",
         "release": config["release"],
+        "difficulties": config.get("difficulties"),
         "problems": len(refs),
         "limit": config["limit"],
         "profile": config["profile"]["name"],
@@ -256,6 +266,8 @@ def main() -> int:
                      help="concurrent requests; defaults to COOKIBITS_BENCH_CONCURRENCY")
     gen.add_argument("--release", choices=sorted(RELEASE_FILES), default="v6")
     gen.add_argument("--profile", choices=sorted(PROFILES), default="thinking")
+    gen.add_argument("--difficulty", nargs="+", choices=["easy", "medium", "hard"],
+                     help="only these difficulties; default all")
     gen.add_argument("--max-tokens", type=int, default=1 << 20,
                      help="cap on completion tokens; the context window also caps it")
     gen.add_argument("--limit", type=int, default=0, help="first N problems only (pilot)")
