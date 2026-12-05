@@ -104,6 +104,49 @@ are not pinned (issue #7), so the toolchains are not identical between rounds.
 Thinking mode helps most on MBPP+ (+5.3 base, +3.9 plus). Answers are short
 (median 1,257 tokens on HumanEval+ and 691 on MBPP+ in thinking mode).
 
+## Reasoning effort
+
+The chat template takes a `reasoning_effort` of `xhigh` (its default, used
+for every run above), `medium` or `low`. `low` adds an instruction to keep
+thinking brief; `medium` adds no instruction at all. Each level ran on
+EvalPlus and on the 95 easy and medium LiveCodeBench v6 problems, at the
+128K setting, 4 requests at a time for EvalPlus and 2 for LiveCodeBench.
+
+| Suite | Effort | Score | Mean tokens | Median | p90 | Mean s per request | Out of budget |
+|---|---|---|---|---|---|---|---|
+| HumanEval+ (base / plus) | xhigh | 98.2 / 95.1 | 4,252 | 1,250 | 8,475 | 112.8 | 1 |
+| | medium | 98.2 / 93.9 | 975 | 858 | 1,694 | 10.0 | 0 |
+| | low | 98.2 / 92.7 | 753 | 624 | 1,297 | 7.8 | 0 |
+| MBPP+ (base / plus) | xhigh | 96.0 / 82.3 | 3,766 | 778 | 8,349 | 87.7 | 1 |
+| | medium | 95.5 / 81.2 | 855 | 562 | 1,452 | 9.1 | 0 |
+| | low | 94.7 / 81.5 | 654 | 418 | 1,065 | 7.1 | 0 |
+| LiveCodeBench v6 easy + medium | xhigh | 95.8 | 11,468 | 2,874 | 32,758 | 422.5 | 0 |
+| | medium | 89.5 | 9,976 | 2,786 | 23,815 | 212.4 | 0 |
+| | low | 91.6 | 3,547 | 1,275 | 7,750 | 39.8 | 0 |
+
+LiveCodeBench by difficulty: easy is 100.0 at every level; medium is 92.3
+(xhigh), 80.8 (medium) and 84.6 (low). Against xhigh, `low` lost 5 problems
+and won 1; `medium` lost 7 and won 1. Only one problem was lost under both,
+so part of the difference is sampling noise, but both point the same way.
+
+The xhigh EvalPlus rows are a rerun on the 128K setting, so all three levels
+were timed on the same engine; the xhigh LiveCodeBench row reuses the 128K
+round's records. Per-request seconds include time queued behind other
+requests, which is where xhigh loses most: one HumanEval+ and one MBPP+ answer
+each ran to the full 129,024-token budget, and while one of them ran it held
+most of the KV cache and kept the other requests waiting for many minutes.
+Mbpp/260 did this twice, on the original attempt and on a retry.
+
+What this means for use:
+
+- `low` is the setting for short, well-specified work: within a point or two
+  of xhigh on EvalPlus, with 4 to 5 times fewer tokens and answers in seconds.
+- `xhigh` earns its cost on algorithmic problems of medium difficulty and up.
+- `medium` is not a useful middle: it spent 87% of xhigh's tokens on
+  LiveCodeBench and scored below `low`.
+- Uncapped xhigh answers can run away. A client should cap the answer well
+  below the context window.
+
 ## Files
 
 Each run directory holds the `config.json` the harness wrote at generation
