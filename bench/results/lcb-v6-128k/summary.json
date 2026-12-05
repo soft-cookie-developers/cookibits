@@ -1,0 +1,31 @@
+{
+  "suite": "livecodebench",
+  "release": "v6",
+  "problems": 175,
+  "derived_from": "lcb-release-v6-128k (the v6 problems are a subset of release_v6, answered by the same records)",
+  "profile": "thinking",
+  "max_tokens": 61440,
+  "extended_context": 131072,
+  "continued": 41,
+  "pass@1": 84.57142857142857,
+  "pass@1_by_difficulty": {
+    "easy": {
+      "n": 43,
+      "pass@1": 100.0
+    },
+    "hard": {
+      "n": 80,
+      "pass@1": 71.25
+    },
+    "medium": {
+      "n": 52,
+      "pass@1": 92.3076923076923
+    }
+  },
+  "finish_reasons": {
+    "stop": 169,
+    "length": 6
+  },
+  "completion_tokens_mean": 34555.434285714284,
+  "completion_tokens_median": 23389
+}

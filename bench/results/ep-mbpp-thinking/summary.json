@@ -1,0 +1,15 @@
+{
+  "suite": "evalplus",
+  "dataset": "mbpp",
+  "problems": 378,
+  "profile": "thinking",
+  "max_tokens": 63488,
+  "pass@1_base": 96.56084656084656,
+  "pass@1_plus": 81.74603174603175,
+  "finish_reasons": {
+    "stop": 377,
+    "length": 1
+  },
+  "completion_tokens_mean": 3312.222222222222,
+  "completion_tokens_median": 691.0
+}

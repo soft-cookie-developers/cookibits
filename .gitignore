@@ -15,3 +15,6 @@ venv/
 
 # Runtime
 logs/
+
+# Benchmarks
+bench/bench.env
