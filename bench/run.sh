@@ -91,7 +91,8 @@ aider_run() {
       top_k: 20
       min_p: 0.0
       chat_template_kwargs:
-        enable_thinking: true
+        enable_thinking: true${COOKIBITS_BENCH_REASONING_EFFORT:+
+        reasoning_effort: $COOKIBITS_BENCH_REASONING_EFFORT}
 EOF
     trap 'docker run --rm -v "$ROOT/aider:/benchmarks" "$BENCH_IMAGE" chown -R "$(id -u):$(id -g)" /benchmarks' EXIT
     docker run "${common[@]}" "${with_gateway[@]}" \

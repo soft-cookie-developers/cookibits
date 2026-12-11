@@ -4,10 +4,12 @@ Thinking mode: temperature 1.0, top_p 0.95, top_k 20, min_p 0, presence_penalty 
 Instruct (non-thinking) mode: temperature 0.7, top_p 0.8, top_k 20, min_p 0,
 presence_penalty 1.5. repetition_penalty is 1.0 in both, which is the server default.
 
-Thinking mode also takes a reasoning effort: xhigh (the chat template's
-default), medium or low. The template adds a system instruction for xhigh and
-for low, and none for medium. The plain thinking profile leaves the effort
-unset, so the template default applies.
+Thinking mode also takes a reasoning effort, which the chat template turns
+into a system instruction. Qwen3.8's template takes xhigh (its default), medium
+and low. Qwen4's takes xhigh, high (its default) and low, and has no medium.
+The plain thinking profile leaves the effort unset, so the template default
+applies; the effort profiles name one, and a template without it rejects the
+request.
 """
 
 from __future__ import annotations
@@ -50,8 +52,13 @@ class SamplingProfile:
 
 
 THINKING = SamplingProfile("thinking", True, 1.0, 0.95, 20, 0.0, 0.0)
+THINKING_XHIGH = SamplingProfile("thinking-xhigh", True, 1.0, 0.95, 20, 0.0, 0.0, "xhigh")
+THINKING_HIGH = SamplingProfile("thinking-high", True, 1.0, 0.95, 20, 0.0, 0.0, "high")
 THINKING_MEDIUM = SamplingProfile("thinking-medium", True, 1.0, 0.95, 20, 0.0, 0.0, "medium")
 THINKING_LOW = SamplingProfile("thinking-low", True, 1.0, 0.95, 20, 0.0, 0.0, "low")
 INSTRUCT = SamplingProfile("instruct", False, 0.7, 0.8, 20, 0.0, 1.5)
 
-PROFILES = {p.name: p for p in (THINKING, THINKING_MEDIUM, THINKING_LOW, INSTRUCT)}
+PROFILES = {
+    p.name: p
+    for p in (THINKING, THINKING_XHIGH, THINKING_HIGH, THINKING_MEDIUM, THINKING_LOW, INSTRUCT)
+}
