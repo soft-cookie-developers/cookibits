@@ -1,0 +1,15 @@
+{
+  "suite": "evalplus",
+  "dataset": "humaneval",
+  "problems": 164,
+  "profile": "thinking",
+  "max_tokens": 129024,
+  "pass@1_base": 98.17073170731707,
+  "pass@1_plus": 95.1219512195122,
+  "finish_reasons": {
+    "stop": 163,
+    "length": 1
+  },
+  "completion_tokens_mean": 4251.676829268293,
+  "completion_tokens_median": 1250.0
+}

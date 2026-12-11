@@ -1,0 +1,31 @@
+{
+  "suite": "livecodebench",
+  "release": "release_v6",
+  "problems": 1055,
+  "limit": 0,
+  "profile": "thinking",
+  "max_tokens": 61440,
+  "extended_context": 131072,
+  "continued": 118,
+  "pass@1": 87.67772511848341,
+  "pass@1_by_difficulty": {
+    "easy": {
+      "n": 322,
+      "pass@1": 99.06832298136646
+    },
+    "hard": {
+      "n": 350,
+      "pass@1": 72.85714285714285
+    },
+    "medium": {
+      "n": 383,
+      "pass@1": 91.64490861618799
+    }
+  },
+  "finish_reasons": {
+    "stop": 1042,
+    "length": 13
+  },
+  "completion_tokens_mean": 21593.314691943127,
+  "completion_tokens_median": 8362
+}
